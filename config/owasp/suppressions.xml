@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OWASP Dependency-Check suppressions -->
+<!-- Utilisé pour filtrer les faux positifs ou CVE acceptées -->
+<suppressions>
+    <!-- Exemple de suppression -->
+    <!--
+    <suppress>
+        <notes>CVE acceptée pour ce produit</notes>
+        <cve>CVE-2020-1234</cve>
+    </suppress>
+    -->
+</suppressions>

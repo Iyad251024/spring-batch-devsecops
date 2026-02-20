@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <rules>
+        <rule>
+            <id>java_sql_injection</id>
+            <enabled>true</enabled>
+        </rule>
+        <rule>
+            <id>java_xss</id>
+            <enabled>true</enabled>
+        </rule>
+        <rule>
+            <id>java_hardcoded_credentials</id>
+            <enabled>true</enabled>
+        </rule>
+        <rule>
+            <id>java_insecure_deserialization</id>
+            <enabled>true</enabled>
+        </rule>
+        <rule>
+            <id>java_weak_encryption</id>
+            <enabled>true</enabled>
+        </rule>
+    </rules>
+</configuration>

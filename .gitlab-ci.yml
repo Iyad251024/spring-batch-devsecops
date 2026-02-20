@@ -1,0 +1,296 @@
+# Pipeline GitLab CI/CD - DevSecOps locale complète
+stages:
+  - build
+  - test
+  - sonar
+  - semgrep
+  - dependency-check
+  - docker-build
+  - trivy-scan
+  - gitleaks
+  - ai-review
+  - generate-architecture-doc
+
+variables:
+  REGISTRY: localhost/batch
+  IMAGE_NAME: spring-batch-devsecops
+  IMAGE_TAG: $CI_COMMIT_SHA
+  SONAR_HOST_URL: http://sonarqube:9000
+  SONAR_LOGIN: admin
+  SONAR_PASSWORD: admin
+
+# =====================
+# STAGE 1: BUILD
+# =====================
+build:maven:
+  stage: build
+  image: eclipse-temurin:17-jdk-alpine
+  before_script:
+    - apk add --no-cache maven git
+  script:
+    - echo "🔨 Compilation Maven..."
+    - mvn clean package -DskipTests -q
+    - ls -la target/*.jar
+  artifacts:
+    paths:
+      - target/*.jar
+      - target/classes
+    expire_in: 1 hour
+  cache:
+    paths:
+      - .m2/repository
+  only:
+    - merge_requests
+    - main
+    - develop
+
+# =====================
+# STAGE 2: TESTS
+# =====================
+test:unit:
+  stage: test
+  image: eclipse-temurin:17-jdk-alpine
+  before_script:
+    - apk add --no-cache maven
+  script:
+    - echo "🧪 Tests unitaires..."
+    - mvn test -q
+    - mvn jacoco:report -q
+  artifacts:
+    reports:
+      junit: target/surefire-reports/**.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: target/site/jacoco/jacoco.xml
+    paths:
+      - target/surefire-reports
+      - target/site/jacoco
+    expire_in: 30 days
+  coverage: '/Total.*?(\d+%)/'
+  only:
+    - merge_requests
+    - main
+    - develop
+
+test:integration:
+  stage: test
+  image: eclipse-temurin:17-jdk-alpine
+  before_script:
+    - apk add --no-cache maven
+  script:
+    - echo "🧪 Tests d'intégration..."
+    - mvn verify -q
+  artifacts:
+    paths:
+      - target/failsafe-reports
+    expire_in: 30 days
+  only:
+    - merge_requests
+    - main
+
+# =====================
+# STAGE 3: SONARQUBE
+# =====================
+sonar:analysis:
+  stage: sonar
+  image: eclipse-temurin:17-jdk-alpine
+  before_script:
+    - apk add --no-cache maven wget curl
+    - echo "⏳ Attendre SonarQube..."
+    - |
+      for i in {1..30}; do
+        if curl -s -u $SONAR_LOGIN:$SONAR_PASSWORD $SONAR_HOST_URL/api/system/health; then
+          echo "✅ SonarQube prêt"
+          break
+        fi
+        sleep 2
+      done
+  script:
+    - echo "🔍 Analyse SonarQube..."
+    - mvn sonar:sonar 
+        -Dsonar.projectKey=spring-batch-devsecops
+        -Dsonar.projectName="Spring Batch DevSecOps"
+        -Dsonar.host.url=$SONAR_HOST_URL
+        -Dsonar.login=$SONAR_LOGIN
+        -Dsonar.password=$SONAR_PASSWORD
+        -Dsonar.sources=src
+        -Dsonar.java.binaries=target/classes
+        -q
+    - echo "📊 Analyse complète envoyée à SonarQube"
+  allow_failure: false
+  only:
+    - merge_requests
+    - main
+
+sonar:quality-gate:
+  stage: sonar
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - echo "🚪 Vérification Quality Gate SonarQube..."
+    - |
+      QG_STATUS=$(curl -s -u $SONAR_LOGIN:$SONAR_PASSWORD \
+        "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=spring-batch-devsecops" \
+        | jq -r '.projectStatus.status')
+      echo "Quality Gate Status: $QG_STATUS"
+      if [ "$QG_STATUS" != "OK" ]; then
+        echo "❌ Quality Gate échoué!"
+        exit 1
+      fi
+      echo "✅ Quality Gate réussi!"
+  allow_failure: false
+  only:
+    - merge_requests
+    - main
+
+# =====================
+# STAGE 4: SEMGREP
+# =====================
+semgrep:analysis:
+  stage: semgrep
+  image: returntocorp/semgrep
+  script:
+    - echo "🔐 Analyse Semgrep SAST..."
+    - semgrep --config=p/java src/ --json -o semgrep-results.json || true
+    - semgrep --config=p/security-audit src/ --json -o semgrep-security.json || true
+    - semgrep --config=p/owasp-top-ten src/ --json -o semgrep-owasp.json || true
+  artifacts:
+    reports:
+      sast: semgrep-results.json
+    paths:
+      - semgrep-*.json
+    expire_in: 30 days
+  allow_failure: true
+  only:
+    - merge_requests
+    - main
+
+# =====================
+# STAGE 5: DEPENDENCY CHECK
+# =====================
+dependency-check:analysis:
+  stage: dependency-check
+  image: eclipse-temurin:17-jdk-alpine
+  before_script:
+    - apk add --no-cache maven curl
+  script:
+    - echo "🔍 Analyse OWASP Dependency Check..."
+    - mvn org.owasp:dependency-check-maven:check -q -DfailBuildOnCVSS=7 || true
+    - mkdir -p reports
+    - cp target/dependency-check-report/dependency-check-report.json reports/ || true
+  artifacts:
+    paths:
+      - target/dependency-check-report/
+      - reports/
+    expire_in: 30 days
+  allow_failure: true
+  only:
+    - merge_requests
+    - main
+
+# =====================
+# STAGE 6: DOCKER BUILD
+# =====================
+docker:build:
+  stage: docker-build
+  image: docker:latest
+  services:
+    - docker:dind
+  before_script:
+    - echo "🐳 Préparation Docker..."
+  script:
+    - echo "🔨 Build image Docker..."
+    - docker build -f docker/Dockerfile 
+        -t $IMAGE_NAME:$IMAGE_TAG 
+        -t $IMAGE_NAME:latest .
+    - docker images | grep spring-batch
+  only:
+    - main
+    - develop
+
+# =====================
+# STAGE 7: TRIVY SCAN
+# =====================
+trivy:scan:
+  stage: trivy-scan
+  image: aquasec/trivy:latest
+  script:
+    - echo "🔒 Scan Trivy image Docker..."
+    - trivy image --severity HIGH,CRITICAL $IMAGE_NAME:$IMAGE_TAG > trivy-report.txt || true
+    - cat trivy-report.txt
+  artifacts:
+    paths:
+      - trivy-report.txt
+    expire_in: 30 days
+  allow_failure: true
+  only:
+    - main
+
+# =====================
+# STAGE 8: GITLEAKS
+# =====================
+gitleaks:scan:
+  stage: gitleaks
+  image: zricethezav/gitleaks:latest
+  script:
+    - echo "🔐 Scan Gitleaks secrets..."
+    - gitleaks detect --source . --report-format json --report-path gitleaks-report.json || true
+    - cat gitleaks-report.json || echo "Aucun secret détecté"
+  artifacts:
+    paths:
+      - gitleaks-report.json
+    expire_in: 30 days
+  allow_failure: false
+  only:
+    - merge_requests
+    - main
+
+# =====================
+# STAGE 9: AI REVIEW
+# =====================
+ai:review:
+  stage: ai-review
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache bash curl git
+  script:
+    - echo "🤖 Lancement review IA Claude..."
+    - |
+      if [ -f scripts/claude_review.sh ]; then
+        bash scripts/claude_review.sh
+      else
+        echo "⚠️ Script claude_review.sh non trouvé"
+      fi
+  artifacts:
+    paths:
+      - REVIEW_REPORT.md
+    expire_in: 30 days
+  allow_failure: true
+  only:
+    - merge_requests
+
+# =====================
+# STAGE 10: GENERATE ARCHITECTURE DOC
+# =====================
+generate:architecture-doc:
+  stage: generate-architecture-doc
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache bash curl
+  script:
+    - echo "📚 Génération documentation architecture..."
+    - |
+      if [ -f scripts/generate_architecture_doc.sh ]; then
+        bash scripts/generate_architecture_doc.sh
+      else
+        echo "⚠️ Script generate_architecture_doc.sh non trouvé"
+      fi
+  artifacts:
+    paths:
+      - ARCHITECTURE_TECHNIQUE_CLIENT.md
+      - docs/
+    expire_in: 30 days
+  allow_failure: true
+  only:
+    - main

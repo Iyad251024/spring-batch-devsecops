@@ -1,0 +1,31 @@
+# Dockerfile optimisé avec cache layers
+# Basé sur eclipse-temurin:17 pour performance
+
+FROM eclipse-temurin:17-jre-alpine
+
+WORKDIR /app
+
+# Créer utilisateur non-root
+RUN addgroup -g 1000 batch && \
+    adduser -D -u 1000 -G batch batch && \
+    chown -R batch:batch /app
+
+# Copier uniquement le JAR pré-buildé
+COPY target/*.jar app.jar
+
+# Extraire le JAR pour utilisation en produit
+RUN jar xf app.jar && \
+    rm app.jar
+
+# Variables d'environnement
+ENV JAVA_OPTS="-XX:+UseG1GC -XX:MaxGCPauseMillis=200" \
+    SPRING_PROFILES_ACTIVE=prod
+
+USER batch
+
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1
+
+EXPOSE 8080
+
+CMD ["java", "-cp", ".:lib/*", "com.batch.Application"]

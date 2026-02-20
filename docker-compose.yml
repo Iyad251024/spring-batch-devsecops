@@ -1,0 +1,112 @@
+version: '3.9'
+
+services:
+  # Application Spring Batch
+  spring-batch-app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: spring-batch-app
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:h2:mem:batchdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+      SPRING_BATCH_JDBC_INITIALIZE_SCHEMA: always
+      SPRING_BATCH_JOB_ENABLED: "false"
+      JAVA_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=200"
+    volumes:
+      - ./data:/data
+      - ./logs:/app/logs
+    networks:
+      - batch-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Init container pour configurer vm.max_map_count (requis par Elasticsearch/SonarQube)
+  sysctl-init:
+    image: busybox
+    container_name: sysctl-init
+    privileged: true
+    command: ['sh', '-c', 'sysctl -w vm.max_map_count=262144']
+    networks:
+      - batch-network
+
+  # SonarQube Community
+  sonarqube:
+    image: sonarqube:community
+    container_name: sonarqube
+    ports:
+      - "9000:9000"
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://postgres-sonar:5432/sonarqube
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonarpass
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    depends_on:
+      sysctl-init:
+        condition: service_completed_successfully
+      postgres-sonar:
+        condition: service_healthy
+    networks:
+      - batch-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/api/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # PostgreSQL pour SonarQube
+  postgres-sonar:
+    image: postgres:15-alpine
+    container_name: postgres-sonar
+    environment:
+      POSTGRES_DB: sonarqube
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonarpass
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - batch-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Runner local pour GitLab CI simulation
+  runner:
+    image: gitlab/gitlab-runner:latest
+    container_name: gitlab-runner
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./runner-config:/etc/gitlab-runner
+    networks:
+      - batch-network
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+    depends_on:
+      - sonarqube
+
+networks:
+  batch-network:
+    driver: bridge
+
+volumes:
+  sonarqube-data:
+    driver: local
+  sonarqube-extensions:
+    driver: local
+  sonarqube-logs:
+    driver: local
+  postgres-data:
+    driver: local

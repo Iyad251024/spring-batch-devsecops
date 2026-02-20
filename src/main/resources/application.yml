@@ -1,0 +1,92 @@
+spring:
+  application:
+    name: spring-batch-devsecops
+  
+  # DataSource H2
+  datasource:
+    url: jdbc:h2:mem:batchdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: 
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle-connections: 1
+  
+  # JPA & Hibernate
+  jpa:
+    hibernate:
+      ddl-auto: update
+    defer-datasource-initialization: true
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        logging:
+          level:
+            sql: DEBUG
+  
+  # H2 Console (dev)
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+      settings:
+        web-allow-others: true
+  
+  # Batch
+  batch:
+    jdbc:
+      initialize-schema: always
+    job:
+      enabled: false  # Désactiver l'exécution auto au démarrage
+  
+  # Flyway
+  flyway:
+    enabled: false
+
+  # SQL init (sample data - batch schema handled by BatchDataSourceScriptDatabaseInitializer)
+  sql:
+    init:
+      mode: always
+      data-locations: classpath:db/data.sql
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.batch: DEBUG
+    org.springframework.batch: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+# Server
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,loggers
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: spring-batch-devsecops
+
+# Batch custom properties
+batch:
+  file:
+    input: /data/products.csv
+  chunk:
+    size: 100
+  retry:
+    limit: 3
+  skip:
+    limit: 10

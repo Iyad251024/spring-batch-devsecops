@@ -1,0 +1,3 @@
+#!/bin/bash
+# Helper: View interactive guide
+bash ~/spring-batch-devsecops/QUICK_START.sh
