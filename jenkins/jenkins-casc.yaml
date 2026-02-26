@@ -1,0 +1,118 @@
+# =============================================================================
+# Jenkins Configuration as Code (JCasC)
+# Spring Batch DevSecOps Pipeline
+# =============================================================================
+
+jenkins:
+  systemMessage: |
+    ==============================================
+    Spring Batch DevSecOps - Jenkins CI/CD
+    Architecture: 100% locale, dockerisee
+    Compatible: OVH Cloud, Secteur Public (GIP MDS)
+    ==============================================
+
+  numExecutors: 4
+  mode: NORMAL
+  
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD:-admin}"
+          name: "Admin"
+
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: "SONAR_HOST_URL"
+            value: "http://sonarqube:9000"
+          - key: "ELASTICSEARCH_URL"
+            value: "http://elasticsearch:9200"
+          - key: "MAVEN_OPTS"
+            value: "-Xmx1024m"
+
+# SonarQube Configuration
+unclassified:
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: "SonarQube-Local"
+        serverUrl: "http://sonarqube:9000"
+        credentialsId: "sonarqube-token"
+        triggers:
+          skipScmCause: false
+          skipUpstreamCause: false
+
+  # Global Tool Configuration
+  globalLibraries:
+    libraries: []
+
+tool:
+  maven:
+    installations:
+      - name: "Maven-3.9"
+        properties:
+          - installSource:
+              installers:
+                - maven:
+                    id: "3.9.6"
+  jdk:
+    installations:
+      - name: "JDK-17"
+        properties:
+          - installSource:
+              installers:
+                - adoptOpenJDKInstaller:
+                    id: "jdk-17.0.9+9"
+
+# Credentials
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: "sonarqube-token"
+              secret: "${SONAR_TOKEN:-admin}"
+              description: "SonarQube Authentication Token"
+          - string:
+              scope: GLOBAL
+              id: "claude-api-key"
+              secret: "${CLAUDE_API_KEY:-}"
+              description: "Claude API Key for AI Review"
+          - string:
+              scope: GLOBAL
+              id: "elasticsearch-url"
+              secret: "http://elasticsearch:9200"
+              description: "Elasticsearch URL"
+
+# Job DSL - Auto-create pipeline job
+jobs:
+  - script: |
+      pipelineJob('spring-batch-devsecops') {
+        description('Spring Batch DevSecOps - Pipeline CI/CD complete')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('file:///var/jenkins_home/workspace/spring-batch-devsecops')
+                }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers {
+          scm('H/5 * * * *')
+        }
+        properties {
+          disableConcurrentBuilds()
+        }
+      }

@@ -1,6 +1,7 @@
 package com.batch.config;
 
 import com.batch.entity.Product;
+import com.batch.elasticsearch.ElasticsearchJobExecutionListener;
 import com.batch.listener.ProductJobListener;
 import com.batch.listener.ProductSkipListener;
 import com.batch.processor.ProductItemProcessor;
@@ -118,11 +119,13 @@ public class ProductBatchConfiguration {
     public Job productImportJob(
             JobRepository jobRepository,
             Step productStep,
-            ProductJobListener productJobListener) {
+            ProductJobListener productJobListener,
+            ElasticsearchJobExecutionListener elasticsearchJobExecutionListener) {
         
         return new JobBuilder("productImportJob", jobRepository)
                 .incrementer(new RunIdIncrementer())
                 .listener(productJobListener)
+                .listener(elasticsearchJobExecutionListener)
                 .flow(productStep)
                 .end()
                 .build();

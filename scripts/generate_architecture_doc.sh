@@ -63,7 +63,7 @@ get_project_info() {
 - Type: Application Batch de traitement CSV
 - Base données: H2 (local)
 - Orchestration: Docker Compose
-- CI/CD: GitLab CI
+- CI/CD: Jenkins Pipeline
 EOF
 
     cat /tmp/project_info_$$.txt
@@ -167,7 +167,7 @@ EOF
     
     cat >> /tmp/arch_prompt_$$.txt << 'EOF'
 
-Contexte: Application batch Java Spring Boot traitant des fichiers CSV, écrivant en base H2, securitysée avec DevSecOps (SonarQube, Semgrep, OWASP, Trivy), orchestrée en Docker, exécutée en CI/CD.
+Contexte: Application batch Java Spring Boot traitant des fichiers CSV, ecrivant en base H2, securisee avec DevSecOps (SonarQube, Semgrep, OWASP, Trivy), orchestree en Docker, executee en Jenkins CI/CD, avec Elasticsearch/Kibana pour observabilite.
 
 Rédige maintenant le document d'architecture complet pour ce client.
 EOF

@@ -1,0 +1,55 @@
+# =============================================================================
+# Jenkins Plugins - Spring Batch DevSecOps Pipeline
+# Compatible: Jenkins LTS, OVH Cloud, Secteur Public
+# =============================================================================
+
+# Core Pipeline
+workflow-aggregator:latest
+pipeline-stage-view:latest
+pipeline-graph-view:latest
+pipeline-build-step:latest
+
+# Git Integration
+git:latest
+git-client:latest
+github:latest
+
+# Docker
+docker-workflow:latest
+docker-plugin:latest
+
+# Build Tools
+maven-plugin:latest
+
+# SonarQube
+sonar:latest
+
+# OWASP Dependency Check
+dependency-check-jenkins-plugin:latest
+
+# Security & Credentials
+credentials-binding:latest
+credentials:latest
+plain-credentials:latest
+ssh-credentials:latest
+
+# Warnings & Reports
+warnings-ng:latest
+junit:latest
+jacoco:latest
+
+# UI & Dashboard
+dashboard-view:latest
+build-monitor-plugin:latest
+blueocean:latest
+
+# Utilities
+timestamper:latest
+ansicolor:latest
+ws-cleanup:latest
+rebuild:latest
+configuration-as-code:latest
+job-dsl:latest
+
+# Notifications
+email-ext:latest

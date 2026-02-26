@@ -67,6 +67,13 @@ server:
   servlet:
     context-path: /
 
+# Elasticsearch
+spring.elasticsearch:
+  uris: http://localhost:9200
+  connection-timeout: 5s
+  socket-timeout: 30s
+  enabled: true
+
 # Actuator
 management:
   endpoints:

@@ -1,7 +1,16 @@
 version: '3.9'
 
+# =============================================================================
+# Docker Compose - Spring Batch DevSecOps + Jenkins CI/CD + ELK Stack
+# Architecture: 100% locale, dockerisee, production-grade
+# Compatible: OVH Cloud, Secteur Public (GIP MDS)
+# =============================================================================
+
 services:
-  # Application Spring Batch
+
+  # =========================================================================
+  # APPLICATION SPRING BATCH
+  # =========================================================================
   spring-batch-app:
     build:
       context: .
@@ -14,12 +23,16 @@ services:
       SPRING_DATASOURCE_URL: jdbc:h2:mem:batchdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
       SPRING_BATCH_JDBC_INITIALIZE_SCHEMA: always
       SPRING_BATCH_JOB_ENABLED: "false"
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
       JAVA_OPTS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=200"
     volumes:
       - ./data:/data
       - ./logs:/app/logs
     networks:
       - batch-network
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health"]
       interval: 30s
@@ -27,7 +40,9 @@ services:
       retries: 3
       start_period: 40s
 
-  # Init container pour configurer vm.max_map_count (requis par Elasticsearch/SonarQube)
+  # =========================================================================
+  # INIT CONTAINER (vm.max_map_count pour Elasticsearch/SonarQube)
+  # =========================================================================
   sysctl-init:
     image: busybox
     container_name: sysctl-init
@@ -36,7 +51,47 @@ services:
     networks:
       - batch-network
 
-  # SonarQube Community
+  # =========================================================================
+  # JENKINS CI/CD
+  # =========================================================================
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: jenkins
+    ports:
+      - "8082:8080"
+      - "50000:50000"
+    environment:
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+      JENKINS_OPTS: "--prefix=/"
+      SONAR_HOST_URL: http://sonarqube:9000
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./Jenkinsfile:/var/jenkins_home/Jenkinsfile:ro
+      - ./scripts:/var/jenkins_home/scripts:ro
+      - ./config:/var/jenkins_home/config:ro
+      - ./jenkins:/var/jenkins_home/jenkins-config:ro
+    networks:
+      - batch-network
+    depends_on:
+      sonarqube:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    user: root
+
+  # =========================================================================
+  # SONARQUBE (Analyse qualite code)
+  # =========================================================================
   sonarqube:
     image: sonarqube:community
     container_name: sonarqube
@@ -59,13 +114,15 @@ services:
     networks:
       - batch-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/api/system/health"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/api/system/status || exit 1"]
       interval: 30s
       timeout: 10s
-      retries: 5
-      start_period: 60s
+      retries: 10
+      start_period: 120s
 
-  # PostgreSQL pour SonarQube
+  # =========================================================================
+  # POSTGRESQL (Backend SonarQube)
+  # =========================================================================
   postgres-sonar:
     image: postgres:15-alpine
     container_name: postgres-sonar
@@ -83,30 +140,101 @@ services:
       timeout: 5s
       retries: 5
 
-  # Runner local pour GitLab CI simulation
-  runner:
-    image: gitlab/gitlab-runner:latest
-    container_name: gitlab-runner
+  # =========================================================================
+  # ELASTICSEARCH (Indexation & Recherche)
+  # =========================================================================
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    container_name: elasticsearch
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - xpack.security.transport.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - cluster.name=batch-devsecops-cluster
+      - node.name=es-node-01
+      - bootstrap.memory_lock=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./runner-config:/etc/gitlab-runner
+      - elasticsearch-data:/usr/share/elasticsearch/data
     networks:
       - batch-network
-    environment:
-      DOCKER_HOST: unix:///var/run/docker.sock
     depends_on:
-      - sonarqube
+      sysctl-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
 
+  # =========================================================================
+  # KIBANA (Dashboards & Visualisation)
+  # =========================================================================
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.0
+    container_name: kibana
+    ports:
+      - "5601:5601"
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - xpack.security.enabled=false
+      - server.name=kibana-batch-devsecops
+    volumes:
+      - kibana-data:/usr/share/kibana/data
+    networks:
+      - batch-network
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5601/api/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+# =============================================================================
+# RESEAUX
+# =============================================================================
 networks:
   batch-network:
     driver: bridge
+    name: batch-devsecops-network
 
+# =============================================================================
+# VOLUMES PERSISTANTS
+# =============================================================================
 volumes:
+  jenkins-data:
+    driver: local
+    name: jenkins-data
   sonarqube-data:
     driver: local
+    name: sonarqube-data
   sonarqube-extensions:
     driver: local
+    name: sonarqube-extensions
   sonarqube-logs:
     driver: local
+    name: sonarqube-logs
   postgres-data:
     driver: local
+    name: postgres-sonar-data
+  elasticsearch-data:
+    driver: local
+    name: elasticsearch-data
+  kibana-data:
+    driver: local
+    name: kibana-data

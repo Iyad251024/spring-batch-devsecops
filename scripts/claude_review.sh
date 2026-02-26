@@ -16,6 +16,7 @@ DIFF_FILE="/tmp/git_diff_$$.txt"
 API_KEY="${CLAUDE_API_KEY:-sk-changeme}"
 API_URL="https://api.anthropic.com/v1/messages"
 MODEL="claude-3-5-sonnet-20241022"
+CI_SYSTEM="${CI_SYSTEM:-Jenkins}"
 
 # Couleurs
 RED='\033[0;31m'
@@ -204,8 +205,9 @@ generate_report() {
 # 🔍 Rapport de Code Review IA (Claude)
 
 **Date:** $(date '+%Y-%m-%d %H:%M:%S')  
-**Pipeline:** GitLab CI DevSecOps  
-**Modèle:** Claude 3.5 Sonnet
+**Pipeline:** Jenkins CI/CD DevSecOps  
+**Modele:** Claude 3.5 Sonnet  
+**Build:** ${BUILD_NUMBER:-local}
 
 ---
 
@@ -220,7 +222,7 @@ $REVIEW
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/)
 - [Java Security Guidelines](https://www.oracle.com/java/security/)
 
-**Généré automatiquement par:** \`claude_review.sh\`
+**Genere automatiquement par:** \`claude_review.sh\` (Jenkins Pipeline)
 EOF
     
     log_success "Rapport généré: $REVIEW_OUTPUT"
